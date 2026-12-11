@@ -98,7 +98,7 @@ enum EngineIdentity {
     // page saw no response; the job is reported and never resent.
     private static let finishedJobStates:Set<String>=["completed","stopped","failed"]
     static func instantFailureMessage(_ modes:[String])->String {
-        let shown=modes.filter { !$0.isEmpty }
+        let shown=modes.map { $0.components(separatedBy:" {")[0] }.filter { !$0.isEmpty }
         if shown.isEmpty {
             return "TranslateGPT couldn't find ChatGPT's mode picker (Instant / Thinking) in the translation chat; ChatGPT may have changed its page. No text was sent."
         }

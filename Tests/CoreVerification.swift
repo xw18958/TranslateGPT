@@ -290,6 +290,7 @@ actor FakeProgressTranslator: ProgressiveTranslationBackend {
         precondition(SafariDOMBackend.instantFailureMessage([]).contains("couldn't find ChatGPT's mode picker"))
         precondition(SafariDOMBackend.instantFailureMessage(["Thinking"]).contains("set to Thinking in the translation chat"))
         precondition(SafariDOMBackend.instantFailureMessage(["", "Pro"]).contains("set to Pro in"))
+        precondition(SafariDOMBackend.instantFailureMessage(["GPT-6.2 {GPT-6.2 Thinking}"]).contains("set to GPT-6.2 in"))
         print("PASS Instant failure messages name what ChatGPT shows, or say the picker could not be found")
     }
 }

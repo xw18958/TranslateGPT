@@ -176,7 +176,16 @@
   const modelButtons = measured('find_model_controls',()=>Array.from(document.querySelectorAll('button[aria-label="Select ChatGPT model"],button[data-testid="model-switcher-dropdown-button"]')).filter(visible));
   const modeValue = b => { const lines=(b.innerText||b.getAttribute&&b.getAttribute('aria-label')||'').split('\n').map(t=>t.trim()).filter(Boolean); return lines.length ? lines[lines.length-1] : ''; };
   const modeWord = /^(Instant|Thinking|Auto|Pro|Heavy|Extended|Standard|Light|High|Medium|Low|Fast|Deep|Reasoning|Research)\b/i;
-  const isInstant = b => /\bInstant\b/i.test(modeValue(b));
+  // Everything a control can show its mode with: its text, label, tooltip, CSS-generated text, and the text of a
+  // small wrapper (ChatGPT has drawn "GPT-6.2" and "Instant" in separate pieces).
+  const modeText = b => {
+    const pieces=[b.innerText, b.textContent, b.getAttribute && b.getAttribute('aria-label'), b.getAttribute && b.getAttribute('title')];
+    for (const pseudo of ['::before','::after']) { try { const c=getComputedStyle(b,pseudo).content; if (c && c!=='none' && c!=='normal') pieces.push(c.replace(/^["']|["']$/g,'')); } catch (e) {} }
+    const parent=b.parentElement; if (parent && (parent.innerText||'').length<60) pieces.push(parent.innerText);
+    return pieces.filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
+  };
+  const isInstant = b => /\bInstant\b/i.test(modeValue(b)) ||
+    (/\bInstant\b/i.test(modeText(b)) && !/\b(Thinking|Pro|Heavy|Extended|Deep|Research)\b/i.test(modeText(b)));
   // The message box: its form, or else the nearest ancestor of the input that also holds the send/voice controls.
   const composerRoot = (() => {
     if (!field) return null;
@@ -189,7 +198,7 @@
   const composerPickers = measured('find_composer_mode',()=>composerRoot ? Array.from(composerRoot.querySelectorAll('button[aria-haspopup],button[data-testid*="model"],button[data-testid*="mode"]'))
     .filter(b=>visible(b) && !modelButtons.includes(b) && modeWord.test(modeValue(b))) : []);
   const modeControls = [...modelButtons, ...composerPickers];
-  const modes = () => modeControls.map(b=>modeValue(b).slice(0,24));
+  const modes = () => modeControls.map(b=>{ const value=modeValue(b), all=modeText(b); return (isInstant(b)||all===value ? value : value+' {'+all+'}').slice(0,80); });
   const instant = () => modeControls.length >= 1 && modeControls.every(isInstant);
   const draft = () => field ? ('value' in field ? field.value : field.innerText).trim() : '';
   const generating = () => Array.from(document.querySelectorAll('button[data-testid="stop-button"],button[aria-label="Stop"],button[aria-label="Stop generating"],button[aria-label="Stop streaming"]')).some(visible);

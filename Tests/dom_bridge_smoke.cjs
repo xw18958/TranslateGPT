@@ -46,6 +46,11 @@ assert.equal(f.run({action:'ensure_instant'}).state,'instant');assert.equal(f.ru
 // No mode control at all: never treated as Instant.
 f=fixture();f.mode.getClientRects=()=>[];assert.equal(f.run({action:'inspect'}).instant,false);assert.equal(f.run({action:'ensure_instant'}).state,'mode_unavailable');
 assert.equal(f.run({action:'prepare',id:'no-mode',prompt:'p'}).state,'mode_changed');
+// "GPT-6.2" as the button text with "Instant" drawn by a wrapper or label: counts as Instant; with Thinking it does not.
+f=fixture();f.mode.innerText='GPT-6.2';f.mode.textContent='GPT-6.2';f.mode.parentElement={innerText:'GPT-6.2\nInstant'};
+assert.equal(f.run({action:'inspect'}).instant,true);assert.equal(f.run({action:'prepare',id:'gpt62',prompt:'p'}).state,'prepared');
+f=fixture();f.mode.innerText='GPT-6.2';f.mode.parentElement={innerText:'GPT-6.2 Thinking'};const seen=f.run({action:'inspect'});assert.equal(seen.instant,false);assert.ok(seen.modes[0].includes('Thinking'));
+f=fixture();f.mode.innerText='GPT-6.2';assert.equal(f.run({action:'inspect'}).instant,false);
 console.log('Mode picker moved into the message box: read there, switched to Instant through its menu; no control found never counts as Instant.');
 
 f=fixture();assert.equal(f.run({action:'start',owner:'owner',claim:'1',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'start',owner:'owner',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'status',owner:'wrong',id:'job1'}).state,'wrong_owner');
