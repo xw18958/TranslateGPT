@@ -50,18 +50,17 @@ assert.equal(f.run({action:'prepare',id:'no-mode',prompt:'p'}).state,'mode_chang
 f=fixture();f.mode.innerText='GPT-6.2';f.mode.textContent='GPT-6.2';f.mode.parentElement={innerText:'GPT-6.2\nInstant'};
 assert.equal(f.run({action:'inspect'}).instant,true);assert.equal(f.run({action:'prepare',id:'gpt62',prompt:'p'}).state,'prepared');
 f=fixture();f.mode.innerText='GPT-6.2';f.mode.parentElement={innerText:'GPT-6.2 Thinking'};const seen=f.run({action:'inspect'});assert.equal(seen.instant,false);assert.ok(seen.modes[0].includes('Thinking'));
-f=fixture();f.mode.innerText='GPT-6.2';assert.equal(f.run({action:'inspect'}).instant,false);
-// Narrow/hidden window: the control only says "GPT-6.2"; its menu's checked item decides, then is trusted for 2 minutes.
+// Hidden engine window (Dec 2026): the control only names the model and its menu lists only models. Effort cannot be
+// read, so it is accepted and reported; the menu can still be read for diagnostics without changing anything.
 f=fixture();f.mode.innerText='GPT-6.2';f.mode.expanded=false;
-const instantItem={innerText:'Instant',checked:false,getClientRects:()=>[1],getAttribute(n){return n==='aria-checked'?String(this.checked):null},click(){this.checked=true;thinkingItem.checked=false;f.mode.expanded=false}};
-const thinkingItem={innerText:'Thinking',checked:true,getClientRects:()=>[1],getAttribute(n){return n==='aria-checked'?String(this.checked):null},click(){}};
-f.messages.push({getClientRects:()=>f.mode.expanded?[1]:[],getAttribute:()=>null,querySelectorAll:()=>[instantItem,thinkingItem]});
-assert.equal(f.run({action:'inspect'}).instant,false);
-const read1=f.run({action:'read_mode_menu'});assert.equal(read1.state,'mode_menu_opened');const read2=f.run({action:'read_mode_menu'});assert.deepEqual(read2.menu,['Instant','*Thinking']);assert.equal(f.mode.expanded,false);
-assert.equal(f.run({action:'ensure_instant'}).state,'mode_menu_opened');assert.equal(f.run({action:'ensure_instant'}).state,'mode_requested');assert.ok(instantItem.checked);
-assert.equal(f.run({action:'ensure_instant'}).state,'mode_menu_opened');assert.equal(f.run({action:'ensure_instant'}).state,'instant');
-assert.equal(f.run({action:'inspect'}).instant,true);f.advance(121000);assert.equal(f.run({action:'inspect'}).instant,false);
-console.log('Model-only label (GPT-6.2): effort read from the menu\'s checked item, Instant chosen when needed, trusted for 2 minutes.');
+const m1={innerText:'GPT-6.2',checked:true,getClientRects:()=>[1],getAttribute(n){return n==='aria-checked'?String(this.checked):null},click(){throw Error('model changed')}};
+const m2={innerText:'GPT-5.6',checked:false,getClientRects:()=>[1],getAttribute(n){return n==='aria-checked'?String(this.checked):null},click(){throw Error('model changed')}};
+f.messages.push({getClientRects:()=>f.mode.expanded?[1]:[],getAttribute:()=>null,querySelectorAll:()=>[m1,m2]});
+let seen62=f.run({action:'inspect'});assert.equal(seen62.instant,true);assert.equal(seen62.effortUnknown,true);
+assert.equal(f.run({action:'read_mode_menu'}).state,'mode_menu_opened');assert.deepEqual(f.run({action:'read_mode_menu'}).menu,['*GPT-6.2','GPT-5.6']);assert.equal(f.mode.expanded,false);
+assert.equal(f.run({action:'prepare',id:'gpt62-only',prompt:'p'}).state,'prepared');
+f=fixture();f.mode.innerText='GPT-6.2';f.mode.parentElement={innerText:'GPT-6.2 Thinking'};assert.equal(f.run({action:'inspect'}).instant,false);
+console.log('Model-only label (GPT-6.2): accepted with effort unknown; a visible Thinking/Pro effort still blocks; menu readable without changes.');
 console.log('Mode picker moved into the message box: read there, switched to Instant through its menu; no control found never counts as Instant.');
 
 f=fixture();assert.equal(f.run({action:'start',owner:'owner',claim:'1',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'start',owner:'owner',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'status',owner:'wrong',id:'job1'}).state,'wrong_owner');

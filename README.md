@@ -2,12 +2,12 @@
 
 A native macOS English-to-Simplified-Chinese translator. Select text in another app to see a floating, Chinese-only translation panel. For text in images, scanned PDFs or inaccessible app views, explicitly select a screen region for local OCR.
 
-This repository contains the 0.2.16 source, adapted for a self-contained build and local conversation configuration. It does not include a prebuilt app, personal configuration, runtime state or development backups.
+This repository contains the 0.2.17 source, adapted for a self-contained build and local conversation configuration. It does not include a prebuilt app, personal configuration, runtime state or development backups.
 
 ## Features
 
 - Selection translation: after you select English text, a small TranslateGPT button appears beside it; rest the pointer on it (or click it, if you prefer) to translate. Nothing is sent until you do. Hold ⌘ while selecting to get no button. **When text is selected** in the menu switches between hover, click and immediate translation.
-- ChatGPT must be set to Instant in the translation chat. The app reads the mode picker wherever ChatGPT puts it (the header or the message box) and switches it to Instant through its menu when needed; if it cannot, nothing is sent and the panel says what ChatGPT shows.
+- ChatGPT should be set to Instant in the translation chat. The app reads the mode picker wherever ChatGPT puts it (the header or the message box); if it shows a slower setting (Thinking, Pro, …) the app switches it to Instant through its menu, and if it cannot, nothing is sent and the panel says what ChatGPT shows. When the picker shows only the model name (as in the hidden engine window since December 2026), the effort cannot be read; the request is sent and `effort_unknown` is logged.
 - Each translation's outcome (time taken, or the error shown; never the text) is recorded in `~/Library/Logs/TranslateGPT/engine.log` to help diagnose failures.
 - A copy fallback, with clipboard restore, for apps that do not expose selected text to Accessibility.
 - Visible **Turn On**, **Turn Off** and **Quit** controls, plus per-app exclusions.

@@ -150,7 +150,7 @@ enum EngineIdentity {
             for target in targets {
                 let state=try await call(target,["action":"inspect"])
                 let modes=(state["modes"] as? [String] ?? []).map { $0.replacingOccurrences(of:" ",with:"_") }.joined(separator:",")
-                parts.append("state=\(state["state"] as? String ?? "?") instant=\(state["instant"] as? Bool ?? false) modes=[\(modes)] hidden=\(state["hidden"] as? Bool ?? true)")
+                parts.append("state=\(state["state"] as? String ?? "?") instant=\(state["instant"] as? Bool ?? false) effortUnknown=\(state["effortUnknown"] as? Bool ?? false) modes=[\(modes)] hidden=\(state["hidden"] as? Bool ?? true)")
                 // Opens the mode menu in the owned (hidden) tab, lists its items (* = checked), closes it. Changes nothing.
                 var menu="not_read"
                 for _ in 0..<10 {
@@ -404,6 +404,7 @@ enum EngineIdentity {
             guard state["generating"] as? Bool == false else { throw Failure(message:"Translation Engine is still generating a response. Wait for it to finish.") }
             let hidden=state["hidden"] as? Bool ?? true
             let instant=state["instant"] as? Bool ?? false
+            if instant, state["effortUnknown"] as? Bool == true { EngineLog.record("effort_unknown (picker shows only the model name)") }
             let score=(instant ? 2:0)+(hidden ? 0:1)
             if score>bestScore { preferred=target;preferredInstant=instant;bestScore=score }
         }

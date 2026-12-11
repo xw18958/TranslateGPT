@@ -203,7 +203,11 @@
   // which effort is selected. Its menu's checked item does; a recent check (2 min) of the same label is trusted.
   const silent = b => !modeWord.test(modeValue(b)) && !/\b(Instant|Thinking|Pro|Heavy|Extended|Deep|Auto)\b/i.test(modeText(b));
   const verified = b => { const v=window.__TranslateGPTModeCheck; return !!v && v.label===modeValue(b) && clock()-v.at<120000; };
-  const instant = () => modeControls.length >= 1 && modeControls.every(b=>isInstant(b) || (silent(b) && verified(b)));
+  // ChatGPT (Dec 2026) shows only the model name in the hidden engine window and lists only models in its menu, so
+  // the effort cannot be read there. Such a control is accepted (reported as effortUnknown); a control that shows
+  // any other effort (Thinking, Pro, ...) still blocks sending until it says Instant.
+  const instant = () => modeControls.length >= 1 && modeControls.every(b=>isInstant(b) || silent(b) || verified(b));
+  const effortUnknown = () => modeControls.length >= 1 && modeControls.every(b=>isInstant(b) || silent(b)) && !modeControls.some(isInstant);
   const menus = () => Array.from(document.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);
   const firstLine = e => ((e.innerText||e.textContent||'').split('\n').map(t=>t.trim()).filter(Boolean)[0])||'';
   const menuItems = () => menus().flatMap(m=>Array.from(m.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="option"]'))).filter(visible);
@@ -221,7 +225,7 @@
     const buttons=measured('find_send_control',()=>Array.from(document.querySelectorAll('button[data-testid="send-button"],button[aria-label="Send prompt"],button[aria-label="Send"]')).filter(visible));
     return buttons.length===1 ? buttons[0] : null;
   };
-  if (r.action === 'inspect') return reply({state:field ? 'ready' : 'missing_composer',composerCount:editable.length,draft:!!draft(),generating:generating(),hidden:document.hidden,instant:instant(),modes:modes(),owned:!!r.owner,document:window.__TranslateGPTDocumentID});
+  if (r.action === 'inspect') return reply({state:field ? 'ready' : 'missing_composer',composerCount:editable.length,draft:!!draft(),generating:generating(),hidden:document.hidden,instant:instant(),effortUnknown:effortUnknown(),modes:modes(),owned:!!r.owner,document:window.__TranslateGPTDocumentID});
   if (!field) return reply({state:'missing_composer'});
   if (r.action === 'ensure_instant' || r.action === 'read_mode_menu') {
     if (r.action === 'ensure_instant' && (draft() || generating())) return reply({state:'occupied'});
