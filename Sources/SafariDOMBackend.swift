@@ -2,6 +2,29 @@ import Foundation
 import AppKit
 
 // Diagnostic timings only: no source, prompts, replies, screenshots or URLs.
+/// Short record of each translation's outcome (no source or translated text) in ~/Library/Logs/TranslateGPT/engine.log,
+/// so failures can be diagnosed after the fact. Kept under 256 KB with one rotated file.
+enum EngineLog {
+    private static let queue=DispatchQueue(label:"TranslateGPT.EngineLog")
+    static var url: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/TranslateGPT/engine.log") }
+    static func record(_ event: String) {
+        if ProcessInfo.processInfo.environment["TRANSLATEGPT_NO_ENGINE_LOG"] == "1" { return }
+        let version=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let line="\(ISO8601DateFormatter().string(from:Date())) v\(version) \(event.replacingOccurrences(of:"\n",with:" "))\n"
+        queue.async {
+            let fm=FileManager.default, file=EngineLog.url
+            try? fm.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+            if let size=(try? fm.attributesOfItem(atPath:file.path))?[.size] as? Int, size>262_144 {
+                let old=file.appendingPathExtension("1")
+                try? fm.removeItem(at:old); try? fm.moveItem(at:file,to:old)
+            }
+            guard let data=line.data(using:.utf8) else { return }
+            if let handle=try? FileHandle(forWritingTo:file) { handle.seekToEndOfFile(); handle.write(data); try? handle.close() }
+            else { try? data.write(to:file) }
+        }
+    }
+}
+
 enum StageProfiler {
     static let enabled=CommandLine.arguments.contains("--diagnostics")
     static var now:Double {ProcessInfo.processInfo.systemUptime}
@@ -74,6 +97,13 @@ enum EngineIdentity {
     // Page-confirmed end states: no generation is running for the job. "failed" after Send means the
     // page saw no response; the job is reported and never resent.
     private static let finishedJobStates:Set<String>=["completed","stopped","failed"]
+    static func instantFailureMessage(_ modes:[String])->String {
+        let shown=modes.filter { !$0.isEmpty }
+        if shown.isEmpty {
+            return "TranslateGPT couldn't find ChatGPT's mode picker (Instant / Thinking) in the translation chat; ChatGPT may have changed its page. No text was sent."
+        }
+        return "ChatGPT is set to \(shown.joined(separator:" / ")) in the translation chat and TranslateGPT couldn't switch it to Instant. In Safari, choose Instant in that chat's message box, then select the text again. No text was sent."
+    }
     static func failedJobMessage(_ reason:String?)->String {
         switch reason {
         case "no_response": return "ChatGPT did not respond to this request. It was not resent. Select text again to start a new translation."
@@ -112,12 +142,26 @@ enum EngineIdentity {
         } while StageProfiler.now<deadline
         throw Failure(message:"The previous request is still finishing. Select text again shortly; it will not be resent.")
     }
+    /// Read-only description of the owned translation chat (for --engine-check); never opens a tab or sends.
+    func engineReport() async -> String {
+        do {
+            let targets=try await discover(create:false)
+            var parts=["targets=\(targets.count)"]
+            for target in targets {
+                let state=try await call(target,["action":"inspect"])
+                let modes=(state["modes"] as? [String] ?? []).map { $0.replacingOccurrences(of:" ",with:"_") }.joined(separator:",")
+                parts.append("state=\(state["state"] as? String ?? "?") instant=\(state["instant"] as? Bool ?? false) modes=[\(modes)] hidden=\(state["hidden"] as? Bool ?? true)")
+            }
+            return parts.joined(separator:" ")
+        } catch let failure as Failure { return "error=\(failure.message.replacingOccurrences(of:" ",with:"_"))" }
+        catch { return "error=\(type(of:error))" }
+    }
     func warmWorker() async {if requestProvider == nil {_ = try? await worker.execute("return \"ready\"")}}
     private func literal(_ value: String) -> String {
         "\"" + value.replacingOccurrences(of:"\\",with:"\\\\").replacingOccurrences(of:"\"",with:"\\\"").replacingOccurrences(of:"\n",with:"\\n").replacingOccurrences(of:"\r",with:"\\r") + "\""
     }
     private var ownedNonce:String {defaults.string(forKey:"TranslateGPT.engineNonce") ?? ""}
-    private func discover() async throws -> [Target] {
+    private func discover(create: Bool = true) async throws -> [Target] {
         if let targetProvider {return try targetProvider()}
         guard let safari=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.Safari").first else {
             throw Failure(message:"Open Safari and sign in to ChatGPT, then select the text again.")
@@ -135,6 +179,7 @@ enum EngineIdentity {
                 if exists=="true" {return [Target(windowID:w,tabIndex:t)]}
             }
         }
+        guard create else { throw Failure(message:"no_owned_engine_tab") }
         // Create a fresh window, then explicitly append an unpinned tab. Never navigate inherited pinned tabs.
         let create="""
         tell application id "com.apple.Safari"
@@ -354,16 +399,19 @@ enum EngineIdentity {
         }
         guard let target=preferred else { throw Failure(message:"The designated conversation is unavailable.") }
         let modeStart=StageProfiler.now
+        var seenModes=[String]()
         if !preferredInstant {
             for _ in 0..<15 {
                 try Task.checkCancellation()
-                let state=try await call(target,["action":"ensure_instant"])["state"] as? String
+                let reply=try await call(target,["action":"ensure_instant"])
+                let state=reply["state"] as? String
+                if let modes=reply["modes"] as? [String] { seenModes=modes }
                 if state=="instant" { preferredInstant=true;break }
                 if state != "mode_menu_opened" && state != "mode_requested" { break }
-                await pause(0.1)
+                await pause(0.15)
             }
         }
-        guard preferredInstant else { throw Failure(message:"ChatGPT is not set to Instant in the translation chat. In Safari, choose Instant in that chat's message box, then select the text again. No text was sent.") }
+        guard preferredInstant else { throw Failure(message:Self.instantFailureMessage(seenModes)) }
         StageProfiler.finish("instant_mode_change",modeStart)
         event("instant_mode")
         let id=UUID().uuidString

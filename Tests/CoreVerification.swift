@@ -287,5 +287,9 @@ actor FakeProgressTranslator: ProgressiveTranslationBackend {
         print("PASS unanswered submitted job: reported once without resend, protection cleared only after page-confirmed end, waits while unsettled, cancellation and next explicit request proceed")
         print("PASS backend progress: observed response emitted immediately without artificial chunks")
         print("PASS Instant selection: higher reasoning mode changed before any submission")
+        precondition(SafariDOMBackend.instantFailureMessage([]).contains("couldn't find ChatGPT's mode picker"))
+        precondition(SafariDOMBackend.instantFailureMessage(["Thinking"]).contains("set to Thinking in the translation chat"))
+        precondition(SafariDOMBackend.instantFailureMessage(["", "Pro"]).contains("set to Pro in"))
+        print("PASS Instant failure messages name what ChatGPT shows, or say the picker could not be found")
     }
 }

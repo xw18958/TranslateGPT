@@ -35,6 +35,18 @@ f=fixture();const picker={innerText:'Thinking',getClientRects:()=>[1],getAttribu
 assert.equal(f.run({action:'inspect'}).instant,false);assert.equal(f.run({action:'prepare',id:'composer-high',prompt:'p'}).state,'mode_changed');assert.equal(f.field.value,'');
 picker.innerText='Instant';assert.equal(f.run({action:'inspect'}).instant,true);assert.equal(f.run({action:'prepare',id:'composer-instant',prompt:'p'}).state,'prepared');
 console.log('Message-box mode picker: not Instant blocks sending; Instant allows it.');
+// Header model button gone (ChatGPT moved the control into the message box): the picker alone decides.
+f=fixture();f.mode.getClientRects=()=>[];const only={innerText:'Thinking',expanded:false,getClientRects:()=>[1],getAttribute(n){return n==='aria-expanded'?String(this.expanded):n==='aria-haspopup'?'menu':null},click(){this.expanded=!this.expanded}};
+f.field.closest=()=>({querySelectorAll:()=>[only]});
+let inspected=f.run({action:'inspect'});assert.equal(inspected.instant,false);assert.deepEqual(inspected.modes,['Thinking']);
+const item={innerText:'Instant\nAnswers right away',getClientRects:()=>[1],click(){only.innerText='Instant';only.expanded=false;item.clicked=true}};
+f.messages.push({getClientRects:()=>[1],getAttribute:()=>null,querySelectorAll:()=>[item,{innerText:'Thinking',getClientRects:()=>[1],click(){throw Error('wrong item')}}]});
+assert.equal(f.run({action:'ensure_instant'}).state,'mode_menu_opened');assert.equal(f.run({action:'ensure_instant'}).state,'mode_requested');assert.ok(item.clicked);
+assert.equal(f.run({action:'ensure_instant'}).state,'instant');assert.equal(f.run({action:'inspect'}).instant,true);
+// No mode control at all: never treated as Instant.
+f=fixture();f.mode.getClientRects=()=>[];assert.equal(f.run({action:'inspect'}).instant,false);assert.equal(f.run({action:'ensure_instant'}).state,'mode_unavailable');
+assert.equal(f.run({action:'prepare',id:'no-mode',prompt:'p'}).state,'mode_changed');
+console.log('Mode picker moved into the message box: read there, switched to Instant through its menu; no control found never counts as Instant.');
 
 f=fixture();assert.equal(f.run({action:'start',owner:'owner',claim:'1',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'start',owner:'owner',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'status',owner:'wrong',id:'job1'}).state,'wrong_owner');
 f.messages.push(msg('user','Request ID: job1'),msg('assistant','译文'));f.notify();assert.equal(f.run({action:'status',owner:'owner',id:'job1'}).text,'译文');assert.equal(f.run({action:'complete',owner:'owner',id:'job1',expected:'译文'}).state,'completed');

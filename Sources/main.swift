@@ -58,6 +58,10 @@ final class TranslateModel: ObservableObject {
     }
 
     func warmBackend() {if let browser=backend as? SafariDOMBackend {Task {await browser.warmWorker()}}}
+    func engineReport() async -> String {
+        guard let browser=backend as? SafariDOMBackend else { return "backend=other" }
+        return await browser.engineReport()
+    }
 
     func translate(_ input: String) {
         let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -76,6 +80,7 @@ final class TranslateModel: ObservableObject {
             isLoading = false
             return
         }
+        let requestStart=StageProfiler.now
         task = Task {
             do {
                 let result: String
@@ -98,10 +103,12 @@ final class TranslateModel: ObservableObject {
                 hasTranslation = true
                 isLoading = false
                 StageProfiler.finish("model_final_assignment_and_cache",assignmentStart)
+                EngineLog.record("ok chars=\(normalized.count) ms=\(Int((StageProfiler.now-requestStart)*1000))")
             } catch {
                 guard !Task.isCancelled, requestID == currentID else { return }
                 output = error.localizedDescription
                 isLoading = false
+                EngineLog.record("failure ms=\(Int((StageProfiler.now-requestStart)*1000)) message=\(error.localizedDescription)")
                 if CommandLine.arguments.contains("--diagnostics") { print("TranslateGPT phase=failure uptime=\(ProcessInfo.processInfo.systemUptime)"); fflush(stdout) }
             }
         }
@@ -388,6 +395,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLine.arguments.contains("--render-check") { NSApp.setActivationPolicy(.accessory); runRenderCheck(); return }
+        // Diagnostics only: reads the translation chat's state (mode, composer) without sending or opening anything.
+        if CommandLine.arguments.contains("--engine-check") {
+            NSApp.setActivationPolicy(.accessory)
+            Task { @MainActor in
+                let report=await self.model.engineReport()
+                print("TranslateGPT phase=engine_check \(report)"); fflush(stdout); exit(0)
+            }
+            return
+        }
         NSApp.setActivationPolicy(.regular)
         web = TranslationWebView()
         selectionButton = SelectionButton()

@@ -20,6 +20,7 @@ common=(
 )
 temml_script="$project_dir/build/vendor/temml/temml.min.js"
 if [[ -f "$temml_script" ]]; then export TRANSLATEGPT_TEMML_PATH="$temml_script"; fi
+export TRANSLATEGPT_NO_ENGINE_LOG=1
 for suite in CoreVerification GlobalVerification; do
   xcrun swiftc -module-cache-path "$module_cache" -D TRANSLATEGPT_TESTS -parse-as-library \
     "${common[@]}" "$project_dir/Tests/$suite.swift" -o "$build_dir/$suite"

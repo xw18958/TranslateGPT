@@ -170,45 +170,61 @@
   const candidates = measured('find_composer',()=>Array.from(document.querySelectorAll('#prompt-textarea,.ProseMirror[contenteditable="true"]')));
   const editable = candidates.filter(e => (e.tagName === 'TEXTAREA' || e.isContentEditable) && visible(e));
   const field = editable.length === 1 ? editable[0] : null;
-  const modelButtons = measured('find_model_controls',()=>Array.from(document.querySelectorAll('button[aria-label="Select ChatGPT model"]')).filter(visible));
-  // The selected mode is the control's last visible line ("Thinking effort / Instant" -> Instant). ChatGPT also has a
-  // mode picker inside the message box; when present it must say Instant too, or nothing is sent.
-  const modeValue = b => { const lines=(b.innerText||'').split('\n').map(t=>t.trim()).filter(Boolean); return lines.length ? lines[lines.length-1] : ''; };
-  const modeWord = /^(Instant|Thinking|Auto|Pro|Heavy|Extended|Standard|Light|High|Medium|Low|Fast|Deep)\b/i;
-  const composerForm = field && field.closest ? field.closest('form') : null;
-  const composerPickers = measured('find_composer_mode',()=>composerForm ? Array.from(composerForm.querySelectorAll('button[aria-haspopup]'))
-    .filter(b=>visible(b) && b.getAttribute('aria-label')!=='Select ChatGPT model' && modeWord.test(modeValue(b))) : []);
-  const instant = () => modelButtons.length === 1 && /\bInstant\b/.test(modeValue(modelButtons[0])) && composerPickers.every(b=>/^Instant\b/i.test(modeValue(b)));
+  // Mode controls: ChatGPT has moved these between a header "model" button and a picker in the message box, and
+  // relabelled them. Every control found must show Instant as its selected value (its last visible line), and at
+  // least one must be found; otherwise nothing is sent.
+  const modelButtons = measured('find_model_controls',()=>Array.from(document.querySelectorAll('button[aria-label="Select ChatGPT model"],button[data-testid="model-switcher-dropdown-button"]')).filter(visible));
+  const modeValue = b => { const lines=(b.innerText||b.getAttribute&&b.getAttribute('aria-label')||'').split('\n').map(t=>t.trim()).filter(Boolean); return lines.length ? lines[lines.length-1] : ''; };
+  const modeWord = /^(Instant|Thinking|Auto|Pro|Heavy|Extended|Standard|Light|High|Medium|Low|Fast|Deep|Reasoning|Research)\b/i;
+  const isInstant = b => /\bInstant\b/i.test(modeValue(b));
+  // The message box: its form, or else the nearest ancestor of the input that also holds the send/voice controls.
+  const composerRoot = (() => {
+    if (!field) return null;
+    const form = field.closest ? field.closest('form') : null;
+    if (form) return form;
+    let node = field.parentElement;
+    for (let depth=0; node && depth<8; depth++, node=node.parentElement) if (node.querySelectorAll && node.querySelectorAll('button').length>=2) return node;
+    return null;
+  })();
+  const composerPickers = measured('find_composer_mode',()=>composerRoot ? Array.from(composerRoot.querySelectorAll('button[aria-haspopup],button[data-testid*="model"],button[data-testid*="mode"]'))
+    .filter(b=>visible(b) && !modelButtons.includes(b) && modeWord.test(modeValue(b))) : []);
+  const modeControls = [...modelButtons, ...composerPickers];
+  const modes = () => modeControls.map(b=>modeValue(b).slice(0,24));
+  const instant = () => modeControls.length >= 1 && modeControls.every(isInstant);
   const draft = () => field ? ('value' in field ? field.value : field.innerText).trim() : '';
   const generating = () => Array.from(document.querySelectorAll('button[data-testid="stop-button"],button[aria-label="Stop"],button[aria-label="Stop generating"],button[aria-label="Stop streaming"]')).some(visible);
   const sendControl = () => {
     const buttons=measured('find_send_control',()=>Array.from(document.querySelectorAll('button[data-testid="send-button"],button[aria-label="Send prompt"],button[aria-label="Send"]')).filter(visible));
     return buttons.length===1 ? buttons[0] : null;
   };
-  if (r.action === 'inspect') return reply({state:field ? 'ready' : 'missing_composer',composerCount:editable.length,draft:!!draft(),generating:generating(),hidden:document.hidden,instant:instant(),owned:!!r.owner,document:window.__TranslateGPTDocumentID});
+  if (r.action === 'inspect') return reply({state:field ? 'ready' : 'missing_composer',composerCount:editable.length,draft:!!draft(),generating:generating(),hidden:document.hidden,instant:instant(),modes:modes(),owned:!!r.owner,document:window.__TranslateGPTDocumentID});
   if (!field) return reply({state:'missing_composer'});
   if (r.action === 'ensure_instant') {
     if (draft() || generating()) return reply({state:'occupied'});
-    if (instant()) {
-      if (modelButtons[0].getAttribute('aria-expanded') === 'true') modelButtons[0].click();
-      return reply({state:'instant'});
-    }
-    if (modelButtons.length !== 1) return reply({state:'mode_unavailable'});
-    // The message-box picker is left to the user: report it rather than click through an unknown menu.
-    if (composerPickers.some(b=>!/^Instant\b/i.test(modeValue(b)))) return reply({state:'mode_unavailable'});
+    const openMenu = () => Array.from(document.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);
+    const closeOpen = () => modeControls.forEach(b=>{ if (b.getAttribute('aria-expanded') === 'true') b.click(); });
+    if (instant()) { closeOpen(); return reply({state:'instant'}); }
+    if (!modeControls.length) return reply({state:'mode_unavailable',modes:[]});
+    const target = modeControls.find(b=>!isInstant(b));
+    // Older header menu: an effort slider from 0 to 2; Home selects the lowest.
     const sliders = Array.from(document.querySelectorAll('[role="menu"] [role="slider"]')).filter(visible);
-    if (sliders.length === 1 && sliders[0].getAttribute('aria-valuemin') === '0' && sliders[0].getAttribute('aria-valuemax') === '2') {
+    if (modelButtons.includes(target) && sliders.length === 1 && sliders[0].getAttribute('aria-valuemin') === '0' && sliders[0].getAttribute('aria-valuemax') === '2') {
       sliders[0].focus();
       sliders[0].dispatchEvent(new KeyboardEvent('keydown',{key:'Home',code:'Home',bubbles:true,cancelable:true}));
       return reply({state:'mode_requested'});
     }
-    if (modelButtons[0].getAttribute('aria-expanded') !== 'true') { modelButtons[0].click();return reply({state:'mode_menu_opened'}); }
-    return reply({state:'mode_unavailable'});
+    if (target.getAttribute('aria-expanded') !== 'true') { target.click(); return reply({state:'mode_menu_opened'}); }
+    // Menu open: choose the one item whose label starts with Instant.
+    const items = openMenu().flatMap(menu=>Array.from(menu.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"]'))).filter(visible)
+      .filter(item=>/^Instant\b/i.test(((item.innerText||'').split('\n').map(t=>t.trim()).filter(Boolean)[0])||''));
+    if (items.length === 1) { items[0].click(); return reply({state:'mode_requested'}); }
+    closeOpen();
+    return reply({state:'mode_unavailable',modes:modes()});
   }
   if (r.action === 'prepare') {
     if (draft() || generating()) return reply({state:'occupied'});
     if (!instant()) return reply({state:'mode_changed'});
-    if (modelButtons[0].getAttribute('aria-expanded') === 'true') modelButtons[0].click();
+    modeControls.forEach(b=>{ if (b.getAttribute('aria-expanded') === 'true') b.click(); });
     measured('focus_composer',()=>field.focus());
     if (r.insertion==='paste' && !('value' in field)) {
       try {
