@@ -151,6 +151,16 @@ enum EngineIdentity {
                 let state=try await call(target,["action":"inspect"])
                 let modes=(state["modes"] as? [String] ?? []).map { $0.replacingOccurrences(of:" ",with:"_") }.joined(separator:",")
                 parts.append("state=\(state["state"] as? String ?? "?") instant=\(state["instant"] as? Bool ?? false) modes=[\(modes)] hidden=\(state["hidden"] as? Bool ?? true)")
+                // Opens the mode menu in the owned (hidden) tab, lists its items (* = checked), closes it. Changes nothing.
+                var menu="not_read"
+                for _ in 0..<10 {
+                    let reply=try await call(target,["action":"read_mode_menu"])
+                    let replyState=reply["state"] as? String ?? "?"
+                    if replyState=="mode_menu_opened" { await pause(0.2); continue }
+                    menu=replyState+":"+(reply["menu"] as? [String] ?? []).map { $0.replacingOccurrences(of:" ",with:"_") }.joined(separator:",")
+                    break
+                }
+                parts.append("menu=[\(menu)]")
             }
             return parts.joined(separator:" ")
         } catch let failure as Failure { return "error=\(failure.message.replacingOccurrences(of:" ",with:"_"))" }

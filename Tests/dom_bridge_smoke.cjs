@@ -40,7 +40,7 @@ f=fixture();f.mode.getClientRects=()=>[];const only={innerText:'Thinking',expand
 f.field.closest=()=>({querySelectorAll:()=>[only]});
 let inspected=f.run({action:'inspect'});assert.equal(inspected.instant,false);assert.deepEqual(inspected.modes,['Thinking']);
 const item={innerText:'Instant\nAnswers right away',getClientRects:()=>[1],click(){only.innerText='Instant';only.expanded=false;item.clicked=true}};
-f.messages.push({getClientRects:()=>[1],getAttribute:()=>null,querySelectorAll:()=>[item,{innerText:'Thinking',getClientRects:()=>[1],click(){throw Error('wrong item')}}]});
+f.messages.push({getClientRects:()=>only.expanded?[1]:[],getAttribute:()=>null,querySelectorAll:()=>[item,{innerText:'Thinking',getClientRects:()=>[1],click(){throw Error('wrong item')}}]});
 assert.equal(f.run({action:'ensure_instant'}).state,'mode_menu_opened');assert.equal(f.run({action:'ensure_instant'}).state,'mode_requested');assert.ok(item.clicked);
 assert.equal(f.run({action:'ensure_instant'}).state,'instant');assert.equal(f.run({action:'inspect'}).instant,true);
 // No mode control at all: never treated as Instant.
@@ -51,6 +51,17 @@ f=fixture();f.mode.innerText='GPT-6.2';f.mode.textContent='GPT-6.2';f.mode.paren
 assert.equal(f.run({action:'inspect'}).instant,true);assert.equal(f.run({action:'prepare',id:'gpt62',prompt:'p'}).state,'prepared');
 f=fixture();f.mode.innerText='GPT-6.2';f.mode.parentElement={innerText:'GPT-6.2 Thinking'};const seen=f.run({action:'inspect'});assert.equal(seen.instant,false);assert.ok(seen.modes[0].includes('Thinking'));
 f=fixture();f.mode.innerText='GPT-6.2';assert.equal(f.run({action:'inspect'}).instant,false);
+// Narrow/hidden window: the control only says "GPT-6.2"; its menu's checked item decides, then is trusted for 2 minutes.
+f=fixture();f.mode.innerText='GPT-6.2';f.mode.expanded=false;
+const instantItem={innerText:'Instant',checked:false,getClientRects:()=>[1],getAttribute(n){return n==='aria-checked'?String(this.checked):null},click(){this.checked=true;thinkingItem.checked=false;f.mode.expanded=false}};
+const thinkingItem={innerText:'Thinking',checked:true,getClientRects:()=>[1],getAttribute(n){return n==='aria-checked'?String(this.checked):null},click(){}};
+f.messages.push({getClientRects:()=>f.mode.expanded?[1]:[],getAttribute:()=>null,querySelectorAll:()=>[instantItem,thinkingItem]});
+assert.equal(f.run({action:'inspect'}).instant,false);
+const read1=f.run({action:'read_mode_menu'});assert.equal(read1.state,'mode_menu_opened');const read2=f.run({action:'read_mode_menu'});assert.deepEqual(read2.menu,['Instant','*Thinking']);assert.equal(f.mode.expanded,false);
+assert.equal(f.run({action:'ensure_instant'}).state,'mode_menu_opened');assert.equal(f.run({action:'ensure_instant'}).state,'mode_requested');assert.ok(instantItem.checked);
+assert.equal(f.run({action:'ensure_instant'}).state,'mode_menu_opened');assert.equal(f.run({action:'ensure_instant'}).state,'instant');
+assert.equal(f.run({action:'inspect'}).instant,true);f.advance(121000);assert.equal(f.run({action:'inspect'}).instant,false);
+console.log('Model-only label (GPT-6.2): effort read from the menu\'s checked item, Instant chosen when needed, trusted for 2 minutes.');
 console.log('Mode picker moved into the message box: read there, switched to Instant through its menu; no control found never counts as Instant.');
 
 f=fixture();assert.equal(f.run({action:'start',owner:'owner',claim:'1',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'start',owner:'owner',id:'job1',prompt:'synthetic'}).state,'sent');assert.equal(f.button.clicks,1);assert.equal(f.run({action:'status',owner:'wrong',id:'job1'}).state,'wrong_owner');

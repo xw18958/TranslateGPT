@@ -199,7 +199,22 @@
     .filter(b=>visible(b) && !modelButtons.includes(b) && modeWord.test(modeValue(b))) : []);
   const modeControls = [...modelButtons, ...composerPickers];
   const modes = () => modeControls.map(b=>{ const value=modeValue(b), all=modeText(b); return (isInstant(b)||all===value ? value : value+' {'+all+'}').slice(0,80); });
-  const instant = () => modeControls.length >= 1 && modeControls.every(isInstant);
+  // A control that only names the model ("GPT-6.2", as ChatGPT shows it in a narrow or hidden window) does not say
+  // which effort is selected. Its menu's checked item does; a recent check (2 min) of the same label is trusted.
+  const silent = b => !modeWord.test(modeValue(b)) && !/\b(Instant|Thinking|Pro|Heavy|Extended|Deep|Auto)\b/i.test(modeText(b));
+  const verified = b => { const v=window.__TranslateGPTModeCheck; return !!v && v.label===modeValue(b) && clock()-v.at<120000; };
+  const instant = () => modeControls.length >= 1 && modeControls.every(b=>isInstant(b) || (silent(b) && verified(b)));
+  const menus = () => Array.from(document.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);
+  const firstLine = e => ((e.innerText||e.textContent||'').split('\n').map(t=>t.trim()).filter(Boolean)[0])||'';
+  const menuItems = () => menus().flatMap(m=>Array.from(m.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="option"]'))).filter(visible);
+  const attr = (e,n) => e.getAttribute ? e.getAttribute(n) : null;
+  const checkedItem = item => ['aria-checked','aria-selected'].some(n=>attr(item,n)==='true') || attr(item,'data-state')==='checked' || attr(item,'data-checked')!==null;
+  // Radix-style menus open on pointerdown, others on click: alternate between the two until the menu is open.
+  const press = (b, attempt) => {
+    if (attempt % 2 === 0 && typeof PointerEvent !== 'undefined') b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,pointerType:'mouse'}));
+    else b.click();
+  };
+  const describeMenu = () => menuItems().slice(0,15).map(i=>(checkedItem(i)?'*':'')+firstLine(i).slice(0,30));
   const draft = () => field ? ('value' in field ? field.value : field.innerText).trim() : '';
   const generating = () => Array.from(document.querySelectorAll('button[data-testid="stop-button"],button[aria-label="Stop"],button[aria-label="Stop generating"],button[aria-label="Stop streaming"]')).some(visible);
   const sendControl = () => {
@@ -208,27 +223,37 @@
   };
   if (r.action === 'inspect') return reply({state:field ? 'ready' : 'missing_composer',composerCount:editable.length,draft:!!draft(),generating:generating(),hidden:document.hidden,instant:instant(),modes:modes(),owned:!!r.owner,document:window.__TranslateGPTDocumentID});
   if (!field) return reply({state:'missing_composer'});
-  if (r.action === 'ensure_instant') {
-    if (draft() || generating()) return reply({state:'occupied'});
-    const openMenu = () => Array.from(document.querySelectorAll('[role="menu"],[role="listbox"]')).filter(visible);
-    const closeOpen = () => modeControls.forEach(b=>{ if (b.getAttribute('aria-expanded') === 'true') b.click(); });
-    if (instant()) { closeOpen(); return reply({state:'instant'}); }
+  if (r.action === 'ensure_instant' || r.action === 'read_mode_menu') {
+    if (r.action === 'ensure_instant' && (draft() || generating())) return reply({state:'occupied'});
+    const closeOpen = () => { if (menus().length && document.dispatchEvent) document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true})); modeControls.forEach(b=>{ if (b.getAttribute('aria-expanded') === 'true') b.click(); }); };
+    const state = window.__TranslateGPTModeMenu || (window.__TranslateGPTModeMenu={attempts:0});
+    if (r.action === 'ensure_instant' && instant()) { closeOpen(); state.attempts=0; return reply({state:'instant'}); }
     if (!modeControls.length) return reply({state:'mode_unavailable',modes:[]});
-    const target = modeControls.find(b=>!isInstant(b));
+    const target = r.action === 'read_mode_menu' ? modeControls[0] : modeControls.find(b=>!isInstant(b) && !(silent(b) && verified(b)));
     // Older header menu: an effort slider from 0 to 2; Home selects the lowest.
     const sliders = Array.from(document.querySelectorAll('[role="menu"] [role="slider"]')).filter(visible);
-    if (modelButtons.includes(target) && sliders.length === 1 && sliders[0].getAttribute('aria-valuemin') === '0' && sliders[0].getAttribute('aria-valuemax') === '2') {
+    if (r.action === 'ensure_instant' && modelButtons.includes(target) && !silent(target) && sliders.length === 1 && sliders[0].getAttribute('aria-valuemin') === '0' && sliders[0].getAttribute('aria-valuemax') === '2') {
       sliders[0].focus();
       sliders[0].dispatchEvent(new KeyboardEvent('keydown',{key:'Home',code:'Home',bubbles:true,cancelable:true}));
       return reply({state:'mode_requested'});
     }
-    if (target.getAttribute('aria-expanded') !== 'true') { target.click(); return reply({state:'mode_menu_opened'}); }
-    // Menu open: choose the one item whose label starts with Instant.
-    const items = openMenu().flatMap(menu=>Array.from(menu.querySelectorAll('[role="menuitem"],[role="menuitemradio"],[role="option"]'))).filter(visible)
-      .filter(item=>/^Instant\b/i.test(((item.innerText||'').split('\n').map(t=>t.trim()).filter(Boolean)[0])||''));
-    if (items.length === 1) { items[0].click(); return reply({state:'mode_requested'}); }
+    const items = menuItems();
+    if (!items.length) {
+      if (state.attempts >= 6) { state.attempts=0; return reply({state:'mode_unavailable',modes:modes(),menu:[]}); }
+      press(target, state.attempts++); return reply({state:'mode_menu_opened'});
+    }
+    state.attempts=0;
+    const described = describeMenu();
+    if (r.action === 'read_mode_menu') { closeOpen(); return reply({state:'menu_read',modes:modes(),menu:described}); }
+    const instantItems = items.filter(i=>/\bInstant\b/i.test(firstLine(i)));
+    const current = items.find(checkedItem);
+    if (current && /\bInstant\b/i.test(firstLine(current))) {
+      window.__TranslateGPTModeCheck={label:modeValue(target),at:clock()};
+      closeOpen(); return reply({state:instant() ? 'instant' : 'mode_requested'});
+    }
+    if (instantItems.length === 1) { instantItems[0].click(); return reply({state:'mode_requested',menu:described}); }
     closeOpen();
-    return reply({state:'mode_unavailable',modes:modes()});
+    return reply({state:'mode_unavailable',modes:modes(),menu:described});
   }
   if (r.action === 'prepare') {
     if (draft() || generating()) return reply({state:'occupied'});
